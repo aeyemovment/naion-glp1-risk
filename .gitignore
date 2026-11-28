@@ -50,3 +50,6 @@ __pycache__/
 !/paper/overleaf_ieee/
 !/app_v2/
 /app_v2/.vercel/
+
+# NEJM AI main text stays local (only the IEEE paper is published)
+/data/nejm/

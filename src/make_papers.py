@@ -126,7 +126,7 @@ def composite(paths, out, ncols=1, titles=None, w=7.2):
     axs = np.atleast_1d(axs).ravel()
     for a, im in zip(axs, imgs): a.imshow(im); a.axis("off")
     for a in axs[len(imgs):]: a.axis("off")
-    fig.tight_layout(pad=0.2); fig.savefig(out, dpi=250); plt.close(fig); return out
+    fig.tight_layout(pad=0.2); fig.savefig(out, dpi=300); plt.close(fig); return out
 
 FIG2 = composite(["results/stage1/fig_holdout_roc_pr_cal.png", "results/stage1/fig_kfold.png", "results/stage1c/fig_train_fraction_curves.png"], f"{FIG}/fig2_performance.png")
 FIG3 = composite([f"{FIG}/fig_forest_within_study.png", "results/stage1/fig_shap_kfold_importance.png"], f"{FIG}/fig3_effects_explainability.png")
@@ -622,32 +622,48 @@ def docx_refs(md):
     return re.sub(r"Fig\.\\? ?\\ref\{fig:(\w+)\}", lambda m: f"Figure {num.get(m.group(1), '?')}", md)
 
 
-NEJM_FIG = {"flow": "Figure 2", "within": "Figure 3", "shap": "Figure 3", "roc": "Figure 4", "forestpub": "Supplementary Appendix",
-            "incidence": "Supplementary Appendix", "subgroups": "Supplementary Appendix", "combos": "Supplementary Appendix", "imaging": "Supplementary Appendix"}
+AUTH_NEJM = ("| **Kemar Earl Green, DO, FANA**^1,2^\n"
+             "| *^1^NeuroAgentAI, Inc., Baltimore, MD, USA*\n"
+             "| *^2^Johns Hopkins Data Science and AI Institute, Baltimore, MD, USA*\n"
+             "| kemarearlgreen@neuroagentai.org")
+NEJM_SUMMARY = ("**Summary.** Machine learning on reconstructed published data from 3.3 million patients confirmed an association between GLP-1 receptor agonists "
+                "and NAION but discriminated risk only modestly (AUROC 0.66, 0.53 in unseen settings), too weakly to select patients for prophylactic therapy; "
+                "baseline optic-disc imaging in a prospective cohort is the most informative next step.")
+
+
+def no_em_dash_md(t):
+    """NEJM/preprint markdown: paired asides in long dashes become parentheses, any remaining long dash a colon; empty table cells become NA."""
+    t = re.sub(r"\| *— *(?=\|)", "| NA ", t)
+    t = "\n".join(l if re.fullmatch(r"\|[\s:|-]+\|?", l.strip()) else re.sub(r"(?<=\|) *--- *(?=\|)", " NA ", l) for l in t.split("\n"))
+    t = t.replace("— = not applicable", "NA = not applicable").replace("--- = not applicable", "NA = not applicable")
+    t = re.sub(r"(?<![|\-]) --- (?![|\-])", ": ", t)
+    t = re.sub(r" — ([^—\n]{1,160}?) — ", r" (\1) ", t)
+    t = re.sub(r"\s*—\s*", ": ", t)
+    return t
 
 
 def nejm():
+    """NEJM AI Original Article: main text (Introduction to Discussion) from data/nejm/main_text.md, <=3,000 words, 5 display items placed at first
+    call-out; everything else in the Supplementary Appendix (the full preprint)."""
+    body = open(os.path.join(ROOT, "data/nejm/main_text.md")).read()
+    items = {
+        "FIG1": f"![End-to-end pipeline of the study, from the PubMed search to the released models.]({FIG}/fig0_pipeline.png){{width=100%}}",
+        "FIG2": f"![Within-study odds ratios and explainability. (Top) Within-study odds ratios for NAION with study fixed effects (blue, q<0.05 after Benjamini-Hochberg correction). (Bottom) SHAP importance (mean ± SD over ten folds) for three model types.]({FIG3}){{width=100%}}",
+        "FIG3": f"![Discrimination and calibration of PubMed-only models. (Top) Receiver-operating-characteristic, precision-recall and decile calibration on the 90% hold-out after training on 10%. (Middle) AUROC and PR-AUC across ten disjoint 10% training folds. (Bottom) AUROC, calibration-in-the-large and SHAP-rank stability across training fractions of 10% to 90%.]({FIG2}){{width=100%}}",
+        "TABLE1": "Table: Cohorts reconstructed into count-weighted patient-level data (one primary, non-overlapping contrast per study).\n\n" + t_cohorts(),
+        "TABLE2": "Table: Model performance by family. AUROC values for 10×10% folds are mean ± SD; thresholds fixed on training data; PPV and NPV as percentages. LOSO, leave-one-study-out; O/E, observed-to-expected events.\n\n" + t_models(),
+    }
+    for k, v in items.items(): body = body.replace("{{" + k + "}}", v)
     md = [f"---\ntitle: \"{title}\"\nsubtitle: \"Original Article\"\ndate: \"{dt.date.today():%B %d, %Y}\"\n---",
-          AUTH, DISCL, "## Abstract", abstract(), intro_nejm(), methods().replace("## Methods\n\n", "## Methods\n\nFigure 1 summarizes the end-to-end pipeline, from the PubMed search to the released models and calculator.\n\n", 1), methods_compute_imaging(), results(), "### Transport, fine-tuning and convolutional networks\n\n" + results_extra(), "### Incidence, rare-event and anomaly models\n\n" + cite_first(results_incidence(), "incidence"), "### Detection within GLP-1RA users and non-users\n\n" + cite_first(results_subgroups(), "subgroups"), "### Vascular score features and a proposed NAION-adapted score\n\n" + results_abcd(), "### Restriction to cohorts reporting vascular risk factors\n\n" + results_sensitivity(table=False), results_optional_covariates(table=False), results_aspirin(table=False), "### Feature combinations and the compounding hypothesis\n\n" + cite_first(results_combinations(), "combos"), calculator_section(), "### Compute footprint and imaging what-if\n\n" + cite_first(results_compute_imaging(), "imaging", "What-if"), discussion(), AI_USE,
-          "## Tables and figures",
-          "Table: Cohorts reconstructed into count-weighted patient-level data (one primary, non-overlapping contrast per study).\n\n" + t_cohorts(),
-          "Table: Model performance by family. AUROC values for 10×10% folds are mean ± SD; thresholds fixed on training data; PPV and NPV as percentages. LOSO, leave-one-study-out; O/E, observed-to-expected events.\n\n" + t_models(),
-          f"![End-to-end pipeline of the study.]({FIG}/fig0_pipeline.png){{width=100%}}",
-          f"![Study flow and validation design.]({FIG}/fig1_study_flow.png){{width=100%}}",
-          f"![(Top) Within-study odds ratios for NAION with study fixed effects (blue, q<0.05 after Benjamini-Hochberg correction). (Bottom) SHAP importance (mean ± SD over ten folds) for three model types.]({FIG3}){{width=100%}}",
-          f"![Discrimination and calibration of PubMed-only models: (top) receiver-operating-characteristic, precision-recall and decile calibration on the 90% hold-out after training on 10%; (middle) AUROC and PR-AUC across ten disjoint 10% training folds; (bottom) AUROC, calibration-in-the-large and SHAP-rank stability across training fractions of 10% to 90%.]({FIG2}){{width=100%}}",
-          "The Supplementary Appendix (the full preprint) contains all additional tables and figures: data inventory and modalities; case-level phenotyping and meta-regression; every "
-          "P value (within-study and marginal associations, SHAP permutation tests, meta-analysis, demographics, ML experiments); threshold metrics for all models; training-fraction "
-          "sweeps; GNN depth and edge-weight tuning; ensembles; the full digital-twin factorial; non-GLP to GLP transport and fine-tuning; CNN and imaging feasibility; incidence, "
-          "rare-event and anomaly models; ABCD2 features and the with/without-ABCD ablation; all 511 feature combinations (Supplementary Workbook S1); compute and energy "
-          "accounting; the imaging what-if simulation; and the TRIPOD+AI checklist.",
-          "## Data and code availability",
-          AVAIL,
-          "## References"]
+          AUTH_NEJM, "## Abstract", abstract(), NEJM_SUMMARY, body, AI_USE,
+          "## Supplementary Appendix",
+          "The Supplementary Appendix (the full preprint) contains the study-flow diagram, all additional tables and figures, every P value, threshold metrics for all models, "
+          "training-fraction sweeps, graph-network tuning, ensembles, the full digital-twin factorial, transport and fine-tuning, incidence, rare-event and anomaly models, "
+          "vascular-score features, the optional-covariate model bank, the aspirin decision-threshold table, all 511 feature combinations (Supplementary Workbook S1), "
+          "the imaging what-if simulation, compute and energy accounting, nomenclature and the TRIPOD+AI checklist.",
+          "## Data and code availability", AVAIL, "## References"]
     out = "\n\n".join(md)
-    out = re.sub(r"\[\[FIG:(\w+)\]\]", lambda m: NEJM_FIG[m.group(1)], out)
-    out = NOM.annotate_captions(out).replace("## References", "## Supplementary Appendix: Nomenclature\n\n" + NOM.markdown().split("\n", 1)[1] + "\n\n## References")
-    return plain_terms(out)
+    return no_em_dash_md(plain_terms(out))
 
 def preprint():
     secs = [f"---\ntitle: \"{title}\"\nsubtitle: \"Preprint with all experiments and results\"\ndate: \"{dt.date.today():%B %d, %Y}\"\n---",
@@ -719,7 +735,7 @@ def preprint():
     for a, b in XREF_PREPRINT.items(): out = out.replace(a, b)
     out = place_figures(out)
     out = CAP.expand(out)
-    return plain_terms(out)
+    return no_em_dash_md(plain_terms(out))
 
 XREF_PREPRINT = {"(Table 1)": "(Reconstructed cohorts table, Section A)", "Table 2 summarizes": "The model-summary table (Section I) summarizes",
                  "| Table 1: 11 non-overlapping": "| Reconstructed cohorts table: 11 non-overlapping"}
@@ -732,16 +748,27 @@ HEADER = r"""
 \usepackage{setspace}\onehalfspacing
 \usepackage[margin=0.9in]{geometry}
 """
+NEJM_HEADER = r"""
+\usepackage{float}\floatplacement{figure}{H}
+\usepackage{etoolbox}\AtBeginEnvironment{longtable}{\footnotesize\singlespacing}
+\setlength{\tabcolsep}{3pt}
+\usepackage{setspace}\doublespacing
+\usepackage[margin=1in]{geometry}
+\usepackage{lineno}\linenumbers
+\usepackage{mathptmx}
+"""
+
+
 def render(name, md):
     d = f"{P}/{name}"; os.makedirs(d, exist_ok=True)
     mdp = f"{d}/{name}.md"; open(mdp, "w").write(md)
-    open(f"{d}/header.tex", "w").write(HEADER)
+    open(f"{d}/header.tex", "w").write(NEJM_HEADER if name == "nejm_ai" else HEADER)
     common = ["pandoc", mdp, "--citeproc", "--bibliography", f"{P}/references.bib", "--csl", f"{P}/style/the-new-england-journal-of-medicine.csl",
               "--resource-path", f".:{ROOT}", "-f", "markdown+pipe_tables+implicit_figures"]
     if "\\ref{fig:" in md:                       # Word cannot resolve LaTeX references: number them for the .docx
         open(f"{d}/{name}_docx.md", "w").write(docx_refs(md)); common[1] = f"{d}/{name}_docx.md"
     subprocess.run(common + ["-o", f"{d}/{name}.docx"], check=True); common[1] = mdp
-    subprocess.run(common + ["-s", "-H", f"{d}/header.tex", "-V", "fontsize=11pt", "-V", "colorlinks=true", "-o", f"{d}/{name}.tex"], check=True)
+    subprocess.run(common + ["-s", "-H", f"{d}/header.tex", "-V", "fontsize=12pt" if name == "nejm_ai" else "fontsize=11pt", "-V", "colorlinks=true", "-o", f"{d}/{name}.tex"], check=True)
     # make the .tex self-contained relative to its folder: copy figures next to it and rewrite paths
     figdir = f"{d}/figures"; os.makedirs(figdir, exist_ok=True)
     tex = open(f"{d}/{name}.tex").read()
@@ -757,6 +784,37 @@ def render(name, md):
     return d
 
 
+def docx_nejm_format(path):
+    """Manuscript format for the NEJM AI Word file: Times New Roman 12 pt, double spacing, continuous line numbers, page numbers."""
+    import docx
+    from docx.shared import Pt
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    D = docx.Document(path)
+    for st in D.styles:
+        try:
+            if st.type == 1:
+                st.font.name = "Times New Roman"
+                rpr = st.element.get_or_add_rPr(); rf = rpr.find(qn("w:rFonts"))
+                if rf is None: rf = OxmlElement("w:rFonts"); rpr.append(rf)
+                for a in ("w:ascii", "w:hAnsi", "w:cs", "w:eastAsia"): rf.set(qn(a), "Times New Roman")
+        except Exception: pass
+    for nm in ("Normal", "Body Text", "First Paragraph", "Compact", "Abstract", "Author", "Bibliography"):
+        if nm in [x.name for x in D.styles]:
+            st = D.styles[nm]; st.font.size = Pt(12); st.paragraph_format.line_spacing = 2.0
+    for sec in D.sections:
+        ln = OxmlElement("w:lnNumType"); ln.set(qn("w:countBy"), "1"); ln.set(qn("w:restart"), "continuous"); sec._sectPr.append(ln)
+        para = sec.footer.paragraphs[0] if sec.footer.paragraphs else sec.footer.add_paragraph()
+        para.alignment = 1; run = para.add_run()
+        for tag, txt in (("begin", None), (None, "PAGE"), ("end", None)):
+            if tag:
+                e = OxmlElement("w:fldChar"); e.set(qn("w:fldCharType"), tag)
+            else:
+                e = OxmlElement("w:instrText"); e.set(qn("xml:space"), "preserve"); e.text = txt
+            run._r.append(e)
+    D.save(path)
+
+
 if __name__ == "__main__":
     for d_ in ("paper/nejm_ai", "paper/preprint"):
         if os.path.exists("results/stage14/Supplementary_feature_combinations.xlsx"):
@@ -766,5 +824,6 @@ if __name__ == "__main__":
     bibtex()
     for name, md in docs:
         out = render(name, md)
-        words = len(md.split("## Introduction")[1].split("## Tables and figures")[0].split()) if name == "nejm_ai" else None
+        if name == "nejm_ai": docx_nejm_format(f"{out}/{name}.docx")
+        words = len(re.sub(r"(?m)^\|.*$|^Table:.*$|!\[.*?\]\(.*?\)(\{.*?\})?|\[@[^\]]+\]|^#+ .*$", "", md.split("## Introduction")[1].split("**Use of AI tools.**")[0]).split()) if name == "nejm_ai" else None
         print(name, "->", sorted(os.listdir(out)), f"main-text words≈{words}" if words else "")
